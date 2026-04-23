@@ -33,7 +33,7 @@ docker-compose.yml at its root).
 After running this, from the project:
   ahoy up                              # get a stack running
   ahoy image-publish                   # snapshot cli + db to the registry
-  ahoy worktree fast-up <branch>       # spin up a new branch from the snapshot
+  ahoy worktree spinup <branch>       # spin up a new branch from the snapshot
 EOF
 }
 
@@ -172,4 +172,4 @@ echo "       docker compose up -d"
 echo "  2. In $PROJECT:"
 echo "       ahoy up                      # get a stack running"
 echo "       ahoy image-publish           # snapshot cli + db to the registry"
-echo "       ahoy worktree fast-up <branch>   # spin up a new branch from the snapshot"
+echo "       ahoy worktree spinup <branch>   # spin up a new branch from the snapshot"

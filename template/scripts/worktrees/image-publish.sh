@@ -16,7 +16,7 @@
 #      Docker doesn't discard the write — data lands as a proper image layer.
 #   6. Push.
 #
-#   At fast-up time, pulling this image and running a container from it
+#   At spinup time, pulling this image and running a container from it
 #   produces a mariadb whose datadir already contains the data — no SQL
 #   import, no file-copy entrypoint needed.
 #
@@ -173,7 +173,14 @@ fi
 echo "[publish] seeder mysql is ready"
 
 echo "[publish] restoring dump into seeder (this can take a few minutes for big DBs)"
-gunzip -c "$DUMP_HOST" | docker exec -i "$SIDE_NAME" mysql -u drupal -pdrupal drupal
+# Rewrite MySQL-8-only collations on the fly so a MySQL-8 source dump can
+# restore into the MariaDB seeder. utf8mb4_0900_* collations are MySQL-8+
+# and unknown to MariaDB (ERROR 1273). utf8mb4_unicode_520_ci is the closest
+# MariaDB-supported equivalent; utf8mb4_bin matches the MySQL binary variant.
+# Local dev DB snapshot — byte-identical collation semantics are not required.
+gunzip -c "$DUMP_HOST" \
+  | sed -E 's/utf8mb4_0900_ai_ci/utf8mb4_unicode_520_ci/g; s/utf8mb4_0900_as_cs/utf8mb4_unicode_520_ci/g; s/utf8mb4_0900_bin/utf8mb4_bin/g' \
+  | docker exec -i "$SIDE_NAME" mysql -u drupal -pdrupal drupal
 
 echo "[publish] clean-shutting down seeder mysql so data is flushed to disk"
 # SIGTERM triggers mysqld's graceful shutdown path. Generous timeout for large DBs.

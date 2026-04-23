@@ -1,7 +1,7 @@
 # Custom worktree hooks
 
 Every `*.sh` file in this directory is executed **after** a worktree is brought
-up via `ahoy worktree build` or `ahoy worktree fast-up`. Scripts run in
+up via `ahoy worktree build` or `ahoy worktree spinup`. Scripts run in
 lexicographic order (prefix with `00-`, `10-`, `99-` to control ordering).
 
 Use this for any per-worktree setup a base Drupal project doesn't cover — e.g.

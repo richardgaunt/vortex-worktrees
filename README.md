@@ -113,7 +113,7 @@ registry.docker.amazee.io/<project>/<artifact>:<ref>
 
 ## Wiring a DrevOps project into this registry
 
-For the full publish/fast-up workflow (snapshot base branch → pull from
+For the full publish/spinup workflow (snapshot base branch → pull from
 worktrees), each DrevOps project needs a small amount of scaffolding: the
 worktree script, the ahoy dispatcher file, and two env vars in `.env`.
 
@@ -139,7 +139,7 @@ Once the project has been set up, from inside it:
 ```sh
 ahoy up                           # normal DrevOps stack up
 ahoy image-publish                # snapshot cli + db to the registry
-ahoy worktree fast-up <branch>    # new worktree spins up from the snapshot
+ahoy worktree spinup <branch>    # new worktree spins up from the snapshot
 ahoy worktree ls                  # see all instances of this project
 ```
 
@@ -222,7 +222,7 @@ docker compose up -d
 
 ### Shared composer / npm caches across worktrees
 
-The civictheme worktree tooling (`ahoy worktree build | fast-up | up`) mounts
+The civictheme worktree tooling (`ahoy worktree build | spinup | up`) mounts
 two named external Docker volumes into each worktree's `cli` container so
 composer and npm downloads are reused across every worktree + the main stack:
 
