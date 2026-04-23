@@ -554,15 +554,48 @@ cmd_spinup() {
   # ahoy entrypoint's dotenv dance has edge cases). Writing auth.json is the
   # authoritative path — composer reads it unconditionally.
   if [ -n "${PACKAGE_TOKEN:-}" ]; then
-    echo "[spinup] seeding /home/.composer/auth.json inside cli container"
-    (cd "$wt" && \
-      COMPOSE_PROJECT_NAME="$project" \
-      DREVOPS_DB_DOCKER_IMAGE="$db_remote" \
-      docker compose exec -T cli bash -c \
-        'ch="${COMPOSER_HOME:-$HOME/.composer}"; [ -z "$ch" ] && ch=/home/.composer; mkdir -p "$ch" && cat > "$ch/auth.json"' \
-      < <(printf '{"github-oauth":{"github.com":"%s"}}\n' "$PACKAGE_TOKEN"))
+    # `ahoy up` returns once containers are *created*; cli's `depends_on`
+    # wait-for-dependencies (clamav/database/redis/solr) means the cli container
+    # may still be in "created" state. Poll for "running" before exec-ing into it.
+    echo "[spinup] waiting for cli container to be running..."
+    local waited=0 cli_state=""
+    while [ "$waited" -lt 60 ]; do
+      cli_state="$(cd "$wt" && \
+        COMPOSE_PROJECT_NAME="$project" \
+        DREVOPS_DB_DOCKER_IMAGE="$db_remote" \
+        docker compose ps --status=running --services 2>/dev/null | grep -x cli || true)"
+      if [ -n "$cli_state" ]; then
+        break
+      fi
+      sleep 1
+      waited=$((waited + 1))
+    done
+    if [ -z "$cli_state" ]; then
+      echo "error: cli container did not reach running state within 60s — 'docker compose ps' below" >&2
+      (cd "$wt" && \
+        COMPOSE_PROJECT_NAME="$project" \
+        DREVOPS_DB_DOCKER_IMAGE="$db_remote" \
+        docker compose ps) >&2 || true
+      exit 1
+    fi
+    echo "[spinup] cli is running (waited ${waited}s)"
+
+    echo "[spinup] seeding composer auth.json inside cli container"
+    local token_len="${#PACKAGE_TOKEN}"
+    # Pipe JSON on stdin so the token never appears on the command line or in
+    # docker's process listing. `cat > auth.json` inside the container writes it.
+    if ! (cd "$wt" && \
+        COMPOSE_PROJECT_NAME="$project" \
+        DREVOPS_DB_DOCKER_IMAGE="$db_remote" \
+        printf '{"github-oauth":{"github.com":"%s"}}\n' "$PACKAGE_TOKEN" \
+        | docker compose exec -T cli bash -c \
+          'ch="${COMPOSER_HOME:-/home/.composer}"; mkdir -p "$ch" && cat > "$ch/auth.json" && chmod 600 "$ch/auth.json" && echo "[spinup-remote] wrote $ch/auth.json ($(wc -c < "$ch/auth.json") bytes)"'); then
+      echo "error: failed to seed composer auth.json in cli container — aborting (composer install would hit rate limits / auth failures)" >&2
+      exit 1
+    fi
+    echo "[spinup] PACKAGE_TOKEN length on host: ${token_len} chars"
   else
-    echo "[spinup] WARN: PACKAGE_TOKEN unset — composer install may hit GitHub rate limits on public packages" >&2
+    echo "[spinup] WARN: PACKAGE_TOKEN unset in worktree .env.local — composer install may hit GitHub rate limits" >&2
   fi
 
   echo "[spinup] running composer install (uses shared composer cache)"

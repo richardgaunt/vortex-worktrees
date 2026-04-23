@@ -1,0 +1,50 @@
+#
+# Ahoy commands for the local docker registry stack.
+#
+# Wraps `docker compose` for the registry + UI containers defined in
+# docker-compose.yml.
+#
+---
+ahoyapi: v2
+
+commands:
+
+  up:
+    usage: Start the registry stack (detached).
+    cmd: docker compose up -d "$@"
+
+  down:
+    usage: Stop and remove the registry stack containers and network.
+    cmd: docker compose down "$@"
+
+  start:
+    usage: Start existing stopped containers.
+    cmd: docker compose start "$@"
+
+  stop:
+    usage: Stop running containers without removing them.
+    cmd: docker compose stop "$@"
+
+  restart:
+    usage: Restart the registry stack.
+    cmd: docker compose restart "$@"
+
+  recreate:
+    usage: Recreate containers (pulls latest image tags referenced in compose).
+    cmd: docker compose up -d --force-recreate "$@"
+
+  pull:
+    usage: Pull the latest images referenced in docker-compose.yml.
+    cmd: docker compose pull "$@"
+
+  ps:
+    usage: Show status of the registry stack containers.
+    cmd: docker compose ps "$@"
+
+  logs:
+    usage: Tail logs for the stack (pass a service name to scope).
+    cmd: docker compose logs -f --tail=200 "$@"
+
+  shell:
+    usage: Open a shell in a service container (default, registry).
+    cmd: docker compose exec "${1:-registry}" sh
