@@ -1,0 +1,54 @@
+#
+# Ahoy worktree commands for quant-drupal-scaffold projects.
+#
+# Dispatched via `ahoy worktree <subcommand>`. See scripts/worktrees/worktree.sh
+# for the implementation.
+#
+---
+ahoyapi: v2
+
+commands:
+
+  new:
+    usage: Create a worktree for <branch> via `git gtr new`, then run the full first-time build.
+    cmd: ./scripts/worktrees/worktree.sh new "$@"
+
+  build:
+    usage: Run the full first-time build chain (compose up --build + composer install + provision) inside an existing worktree.
+    cmd: ./scripts/worktrees/worktree.sh build "$@"
+
+  spinup:
+    usage: Create a worktree and spin it up from prebuilt app + db images in the local registry (default --from = main repo's current branch).
+    cmd: ./scripts/worktrees/worktree.sh spinup "$@"
+
+  up:
+    usage: Start the docker stack for <branch>.
+    cmd: ./scripts/worktrees/worktree.sh up "$@"
+
+  stop:
+    usage: Stop the docker stack for <branch>.
+    cmd: ./scripts/worktrees/worktree.sh stop "$@"
+
+  ls:
+    usage: List all worktree instances and their running status.
+    cmd: ./scripts/worktrees/worktree.sh ls
+
+  provision:
+    usage: Run `ahoy provision` inside the worktree for <branch>.
+    cmd: ./scripts/worktrees/worktree.sh provision "$@"
+
+  composer:
+    usage: Run `ahoy composer <args>` inside the worktree for <branch>.
+    cmd: ./scripts/worktrees/worktree.sh composer "$@"
+
+  clear-cache:
+    usage: Remove this project's shared composer + npm cache volumes (next build/up repopulates).
+    cmd: ./scripts/worktrees/worktree.sh clear-cache "$@"
+
+  db-load:
+    usage: Pull a prebuilt DB image for <tag> and restart the db service from it.
+    cmd: ./scripts/worktrees/worktree.sh db-load "$@"
+
+  rm:
+    usage: Tear down the stack and remove the worktree for <branch>.
+    cmd: ./scripts/worktrees/worktree.sh rm "$@"
