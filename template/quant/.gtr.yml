@@ -1,0 +1,18 @@
+# git-worktree-runner config — copied into the project root by the registry
+# setup script. `git gtr new` reads gtr.copy.include / hook.postCreate from
+# here (and from `git config gtr.*`).
+#
+# Mirrors the file set that lets a worktree boot independently:
+#   .env        — PROJECT_NAME + GITHUB_TOKEN (gitignored)
+#   .data/      — local DB dumps (gitignored)
+#
+# The postCreate hook rewrites PROJECT_NAME inside the worktree's copy of .env
+# and brings the stack up. See scripts/worktrees/worktree-postcreate.sh.
+
+copy:
+  include:
+    - .env
+    - .data/
+
+hook:
+  postCreate: scripts/worktrees/worktree-postcreate.sh

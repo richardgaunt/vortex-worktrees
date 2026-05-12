@@ -1,8 +1,17 @@
 # Local Docker Registry
 
 A small `docker compose` stack that runs a private Docker registry with a web
-UI. Used by the civictheme worktree fast-path (and any other Drupal monorepo
-that wants to cache prebuilt `cli` + `db` images).
+UI. Used as the cache layer for fast parallel worktrees on Drupal projects.
+
+Two Drupal scaffolds are supported via `setup-project-for-local-registry.sh`:
+
+- **Vortex / DrevOps** (`--type=vortex`) — `cli` + `mariadb` services,
+  `.env.local` convention.
+- **Quant scaffold** (`--type=quant`) — `app` + `mysql` services, single
+  `.env`, `git gtr`-driven worktrees.
+
+When `--type` is omitted the script auto-detects from the target project's
+layout.
 
 Access:
 
@@ -25,6 +34,14 @@ See `PLAN.md` for the larger plan this fits into.
   termination — everything is pygmy-routed, nothing works without it)
 - `jq` (used by `install.sh` / `uninstall.sh`)
 - `sudo` (one-time, to edit `/etc/docker/daemon.json`)
+
+**Quant-specific extras (`--type=quant` only):**
+
+- [`git gtr`](https://github.com/coderabbitai/git-worktree-runner) on `$PATH`
+  — the quant flow delegates worktree creation to gtr (the vortex flow uses
+  `git worktree add` directly).
+- Docker Compose **v2.20+** — the worktree compose override uses `!reset`
+  to clear inherited `build:` / `ports:` keys. Older compose can't parse it.
 
 **Target project shape** — `setup-project-for-local-registry.sh` expects a
 [DrevOps / Vortex](https://github.com/drevops/vortex)-based Drupal project:
@@ -62,12 +79,21 @@ Vortex's scaffolding.
 ├── install.sh                               # one-time host setup (daemon.json insecure-registries)
 ├── uninstall.sh                             # reverse of install.sh
 ├── fix-docker-address-pools.sh              # widen Docker's default network pool
-├── setup-project-for-local-registry.sh      # wire a DrevOps project into this registry
+├── setup-project-for-local-registry.sh      # wire a Drupal project into this registry (--type=vortex|quant)
 ├── template/                                # files copied into target projects
-│   ├── .ahoy.worktree.yml
-│   └── scripts/worktrees/
-│       ├── worktree.sh
-│       └── image-publish.sh
+│   ├── vortex/                              # for DrevOps/Vortex projects
+│   │   ├── .ahoy.worktree.yml
+│   │   └── scripts/worktrees/
+│   │       ├── worktree.sh
+│   │       └── image-publish.sh
+│   └── quant/                               # for quant-drupal-scaffold projects
+│       ├── .ahoy.worktree.yml
+│       ├── .gtr.yml
+│       └── scripts/worktrees/
+│           ├── worktree.sh                  # gtr-driven, app + mysql aware
+│           ├── image-publish.sh             # mysql seeder + data-in-image
+│           ├── worktree-postcreate.sh       # rewrites PROJECT_NAME, runs build
+│           └── db-seeder/Dockerfile         # mysql:8.4 with datadir outside VOLUME
 └── README.md
 ```
 
@@ -111,30 +137,51 @@ registry.docker.amazee.io/<project>/<artifact>:<ref>
        registry.docker.amazee.io/civictheme-mono/db:develop
 ```
 
-## Wiring a DrevOps project into this registry
+## Wiring a Drupal project into this registry
 
 For the full publish/spinup workflow (snapshot base branch → pull from
-worktrees), each DrevOps project needs a small amount of scaffolding: the
-worktree script, the ahoy dispatcher file, and two env vars in `.env`.
+worktrees), each project needs a small amount of scaffolding: the worktree
+scripts, the ahoy dispatcher file, and a couple of env vars.
 
 The `setup-project-for-local-registry.sh` script does all of that:
 
 ```sh
-./setup-project-for-local-registry.sh /path/to/your/drevops-project
+./setup-project-for-local-registry.sh /path/to/your/drupal-project          # auto-detect
+./setup-project-for-local-registry.sh --type=vortex /path/to/your/project   # force vortex
+./setup-project-for-local-registry.sh --type=quant  /path/to/your/project   # force quant
 ```
+
+Auto-detect heuristics:
+
+- **vortex** — `DREVOPS_/VORTEX_` env vars or `cli`/`mariadb` services in `docker-compose.yml`.
+- **quant** — `scripts/quant/` directory or `QUANT_` env vars or `app` + `db`
+  services in `docker-compose.yml`.
 
 What it does (all idempotent — safe to re-run for upgrades):
 
-| Change                                        | Effect                                          |
-|-----------------------------------------------|-------------------------------------------------|
-| Copy `template/scripts/worktrees/*.sh`         | → `<project>/scripts/worktrees/`                |
-| Copy `template/.ahoy.worktree.yml`             | → `<project>/.ahoy.worktree.yml`                |
-| Append `worktree:` dispatcher to `.ahoy.yml`   | enables `ahoy worktree <subcommand>`            |
-| Append `image-publish:` to `.ahoy.yml`         | enables `ahoy image-publish [<tag>]`            |
-| Add `DREVOPS_IMAGE_REGISTRY` to `.env.local`   | default: `registry.docker.amazee.io`            |
-| Add `DREVOPS_IMAGE_NAMESPACE` to `.env.local`  | default: project directory basename             |
+### Vortex (`--type=vortex`)
+
+| Change                                                  | Effect                                          |
+|---------------------------------------------------------|-------------------------------------------------|
+| Copy `template/vortex/scripts/worktrees/*.sh`            | → `<project>/scripts/worktrees/`                |
+| Copy `template/vortex/.ahoy.worktree.yml`                | → `<project>/.ahoy.worktree.yml`                |
+| Append `worktree:` + `image-publish:` to `.ahoy.yml`     | enables `ahoy worktree …` + `ahoy image-publish`|
+| Add `DREVOPS_IMAGE_REGISTRY` + `DREVOPS_IMAGE_NAMESPACE` | → `<project>/.env.local`                        |
+
+### Quant (`--type=quant`)
+
+| Change                                                   | Effect                                                              |
+|----------------------------------------------------------|---------------------------------------------------------------------|
+| Copy `template/quant/scripts/worktrees/*` (incl. seeder) | → `<project>/scripts/worktrees/`                                    |
+| Copy `template/quant/.ahoy.worktree.yml` + `.gtr.yml`    | → project root                                                      |
+| Append `worktree:` + `image-publish:` + `db:save` + `db:load` | enables `ahoy worktree …` + `ahoy image-publish` + db convenience |
+| Add `QUANT_IMAGE_REGISTRY` + `QUANT_IMAGE_NAMESPACE`      | → `<project>/.env`                                                  |
+| Add `COMPOSE_PROJECT_NAME=<PROJECT_NAME>` (literal)       | → `<project>/.env` (quant ships only `PROJECT_NAME`)                |
+| Add `docker-compose.worktree.yml` to `.gitignore`         | spinup writes a worktree-local compose layer                        |
 
 Once the project has been set up, from inside it:
+
+**Vortex:**
 
 ```sh
 ahoy up                           # normal DrevOps stack up
@@ -142,6 +189,38 @@ ahoy image-publish                # snapshot cli + db to the registry
 ahoy worktree spinup <branch>    # new worktree spins up from the snapshot
 ahoy worktree ls                  # see all instances of this project
 ```
+
+**Quant:**
+
+```sh
+ahoy up                           # normal stack up
+ahoy image-publish                # snapshot app + db to the registry
+ahoy worktree new <branch>        # fresh worktree (gtr-driven; full build chain)
+ahoy worktree spinup <branch>    # fast worktree from prebuilt images
+ahoy worktree ls                  # see all instances of this project
+ahoy db:save [tag]                # snapshot DB only (no app rebuild)
+ahoy db:load <branch> <tag>       # reload a worktree's DB from a published tag
+```
+
+### How the quant worktree flow differs from vortex
+
+- Worktree creation is delegated to `git gtr new`, which reads `.gtr.yml` for
+  copy patterns (`.env`, `.data/`) and the postCreate hook
+  (`scripts/worktrees/worktree-postcreate.sh`).
+- The postCreate hook rewrites `PROJECT_NAME` in the new worktree's `.env`
+  (so pygmy routes `http://<project>-<branch>.docker.amazee.io` and docker
+  compose names are unique) and then hands off to `ahoy worktree build` for
+  the full first-time chain.
+- `ahoy worktree spinup` writes a `docker-compose.worktree.yml` into the
+  worktree that (a) sets `db.image` to the prebuilt mysql data image,
+  (b) clears the app `build:` so the pulled app image is used,
+  (c) strips the `8080:80` host port (so multiple worktrees can coexist), and
+  (d) re-sets `LAGOON_LOCALDEV_URL` / `DRUSH_OPTIONS_URI` using `${PROJECT_NAME}`.
+  This file is layered in via `COMPOSE_FILE` in the worktree's `.env`.
+- DB images use a custom `mysql:8.4` seeder (built lazily and cached at
+  `<registry>/_seeder/mysql-8.4`) because stock `mysql:8.4` declares
+  `VOLUME /var/lib/mysql`. The seeder moves the datadir to `/home/db-data`
+  (outside any VOLUME) so `COPY` into the data image actually persists.
 
 ### Project identity / overrides
 
